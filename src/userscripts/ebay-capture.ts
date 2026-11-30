@@ -38,14 +38,17 @@ const capturedAt = new Date().toISOString();
 const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
 // Every text node in document order, one segment each. Joined, this is the row's
-// raw record; the named fields below are only a first read of it.
-function segmentsOf(el) {
+// raw record; the named fields below are only a first read of it. skip leaves out
+// the text under some elements: the named fields search without the title, which
+// sellers fill with "FREE SHIPPING" and "Best Offer" ahead of the card's real lines.
+function segmentsOf(el, skip) {
   const out = [];
   const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
   let node;
   while ((node = walker.nextNode())) {
     const parent = node.parentNode;
     if (parent && /^(SCRIPT|STYLE)$/i.test(parent.nodeName)) continue;
+    if (skip && skip.some(function (s) { return s.contains(node); })) continue;
     const t = clean(node.nodeValue);
     if (t) out.push(t);
   }
@@ -91,7 +94,8 @@ function extractCard(card, ctx, position) {
     .trim();
   if (!itemId || !title || /^Shop on eBay$/i.test(title)) return null;
   const segs = segmentsOf(card);
-  const seller = sellerOf(segs);
+  const fields = segmentsOf(card, Array.from(card.querySelectorAll('.s-card__title, .s-item__title')));
+  const seller = sellerOf(fields);
   const img = card.querySelector('img');
   const row = {
     site: 'ebay',
@@ -107,17 +111,17 @@ function extractCard(card, ctx, position) {
     condition_text: textOf(card, '.s-card__subtitle, .s-item__subtitle'),
     price_text: textOf(card, '.s-card__price, .s-item__price'),
     original_price_text: textOf(card, '.STRIKETHROUGH, .s-card__price--strikethrough, s, del, strike'),
-    shipping_text: firstMatch(segs, /delivery|shipping/i),
-    best_offer_text: firstMatch(segs, /best offer/i),
-    buying_format_text: allMatches(segs, /^(Buy It Now|Auction|or Best Offer|Best offer accepted)$/i),
-    bids_text: firstMatch(segs, /^\d[\d,]*\s+bids?$/i),
-    time_left_text: firstMatch(segs, /\bleft\b/i),
-    sold_date_text: firstMatch(segs, /^Sold\s+[A-Z][a-z]{2}\s+\d/),
-    quantity_sold_text: firstMatch(segs, /^[\d,.]+\+?\s*k?\s+sold$/i),
-    location_text: firstMatch(segs, /^(Located in|from)\s/i),
+    shipping_text: firstMatch(fields, /delivery|shipping/i),
+    best_offer_text: firstMatch(fields, /best offer/i),
+    buying_format_text: allMatches(fields, /^(Buy It Now|Auction|or Best Offer|Best offer accepted)$/i),
+    bids_text: firstMatch(fields, /^\d[\d,]*\s+bids?$/i),
+    time_left_text: firstMatch(fields, /\bleft\b/i),
+    sold_date_text: firstMatch(fields, /^Sold\s+[A-Z][a-z]{2}\s+\d/),
+    quantity_sold_text: firstMatch(fields, /^[\d,.]+\+?\s*k?\s+sold$/i),
+    location_text: firstMatch(fields, /^(Located in|from)\s/i),
     seller: seller.seller,
     seller_feedback_text: seller.feedback,
-    listed_text: firstMatch(segs, /^Listed\s/i),
+    listed_text: firstMatch(fields, /^Listed\s/i),
     image_url: img ? img.getAttribute('src') || img.getAttribute('data-src') || null : null,
     raw_text: segs.join(' | '),
   };
@@ -148,27 +152,29 @@ function searches() {
     for (const q of opts.queries) {
       const p = new URLSearchParams();
       p.set('_nkw', String(q));
-      list.push(p);
+      list.push({ path: '/sch/i.html', params: p });
     }
   } else if (/^\/sch\//.test(location.pathname)) {
-    list.push(new URLSearchParams(location.search));
+    // The path is kept: a category-scoped search puts its category there
+    // (/sch/175669/i.html), and dropping it would widen the search silently.
+    list.push({ path: location.pathname, params: new URLSearchParams(location.search) });
   }
-  return list.map(function (p) {
-    for (const k of STRIP) p.delete(k);
+  return list.map(function (s) {
+    for (const k of STRIP) s.params.delete(k);
     for (const k of Object.keys(extra)) {
-      if (extra[k] === null) p.delete(k); else p.set(k, String(extra[k]));
+      if (extra[k] === null) s.params.delete(k); else s.params.set(k, String(extra[k]));
     }
-    return p;
+    return s;
   });
 }
 
 function pageUrl(base, mode, pg) {
-  const p = new URLSearchParams(base);
+  const p = new URLSearchParams(base.params);
   const mp = MODE_PARAMS[mode] || {};
   for (const k of Object.keys(mp)) p.set(k, mp[k]);
   p.set('_ipg', String(PER_PAGE));
   p.set('_pgn', String(pg));
-  return '/sch/i.html?' + p.toString();
+  return base.path + '?' + p.toString();
 }
 
 const rows = [];
@@ -176,6 +182,9 @@ const log = [];
 const summary = [];
 let stoppedEarly = false;
 let reason = null;
+// A page that failed to load ends its mode like a short page would, so it is counted
+// here and named in meta rather than left for the caller to find in the log.
+let fetchErrors = 0;
 
 function result() {
   return {
@@ -183,7 +192,7 @@ function result() {
     meta: {
       script: 'ebay-capture', version: 1, site: 'ebay', origin: location.origin, captured_at: capturedAt,
       modes: modes, pages_requested: pages, preview: !!opts.preview,
-      stopped_early: stoppedEarly, reason: reason, row_count: rows.length,
+      stopped_early: stoppedEarly, reason: reason, fetch_errors: fetchErrors, row_count: rows.length,
     },
     log: log,
     rows: rows,
@@ -198,7 +207,7 @@ if (!bases.length) {
 
 for (const base of bases) {
   if (stoppedEarly) break;
-  const query = base.get('_nkw') || '';
+  const query = base.params.get('_nkw') || '';
   for (const mode of modes) {
     if (stoppedEarly) break;
     if (!MODE_PARAMS[mode]) { log.push({ query: query, mode: mode, error: 'unknown mode' }); continue; }
@@ -214,7 +223,11 @@ for (const base of bases) {
         const html = await res.text();
         if (/splashui\/challenge|Pardon Our Interruption/i.test(html)) blocked = 'challenge';
         else if (res.redirected && /signin/i.test(res.url)) blocked = 'signin';
-        if (!blocked) {
+        else if (res.status >= 400) {
+          fetchErrors++;
+          if (!reason) reason = 'fetch_error';
+        }
+        if (!blocked && res.status < 400) {
           const got = parseCards(html, { mode: mode, query: query, url: url, page: pg });
           for (const r of got) {
             rows.push(r);
@@ -224,6 +237,8 @@ for (const base of bases) {
         }
         log.push({ query: query, mode: mode, page: pg, status: res.status, rows: n, blocked: blocked });
       } catch (e) {
+        fetchErrors++;
+        if (!reason) reason = 'fetch_error';
         log.push({ query: query, mode: mode, page: pg, error: String(e) });
       }
       entry.pages = pg;

@@ -293,8 +293,9 @@ Pushed by the host, not requested by the extension. Only ever emitted by the dev
 { "type": "run.abort", "runId": "run-mgh1-9f3c" }
 ```
 
-The worker aborts that run. If the run's readiness check is still pending, so no run-manager
-slot exists yet, the abort is recorded and the run is refused before it starts.
+The worker aborts that run. If the run has no run-manager slot yet, because the worker is still
+reading the stored config or checking key readiness, the abort is recorded and the run ends
+`aborted` before it starts.
 
 ### host → extension: `ext.reload`
 

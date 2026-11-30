@@ -149,6 +149,9 @@ const log = [];
 const summary = [];
 let stoppedEarly = false;
 let reason = null;
+// A page that failed to load ends its query like a short page would, so it is counted
+// here and named in meta rather than left for the caller to find in the log.
+let fetchErrors = 0;
 
 function result() {
   return {
@@ -156,7 +159,7 @@ function result() {
     meta: {
       script: 'aliexpress-capture', version: 1, site: 'aliexpress', origin: location.origin, captured_at: capturedAt,
       pages_requested: pages, preview: !!opts.preview,
-      stopped_early: stoppedEarly, reason: reason, row_count: rows.length,
+      stopped_early: stoppedEarly, reason: reason, fetch_errors: fetchErrors, row_count: rows.length,
     },
     log: log,
     rows: rows,
@@ -184,7 +187,11 @@ for (const s of list) {
       const res = await fetch(url, { credentials: 'include' });
       const html = await res.text();
       const got = parsePage(html, { query: s.query, url: url, page: pg });
-      if (!got.parsed) blocked = CHALLENGE.test(html) ? 'challenge' : 'no embedded data';
+      if (CHALLENGE.test(html) && !got.parsed) blocked = 'challenge';
+      else if (res.status >= 400) {
+        fetchErrors++;
+        if (!reason) reason = 'fetch_error';
+      } else if (!got.parsed) blocked = 'no embedded data';
       for (const r of got.rows) {
         rows.push(r);
         if (entry.sample_titles.length < 10) entry.sample_titles.push(r.title);
@@ -192,6 +199,8 @@ for (const s of list) {
       n = got.rows.length;
       log.push({ query: s.query, page: pg, status: res.status, rows: n, blocked: blocked });
     } catch (e) {
+      fetchErrors++;
+      if (!reason) reason = 'fetch_error';
       log.push({ query: s.query, page: pg, error: String(e) });
     }
     entry.pages = pg;
