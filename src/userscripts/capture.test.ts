@@ -30,8 +30,8 @@ async function run(code: string, args: unknown, nb: { stopped: boolean; partial?
   return (await new AsyncFunction('args', 'nb', code)(args, nb)) as Result;
 }
 
-function page(html: string, init: { url?: string; redirected?: boolean } = {}) {
-  return { text: async () => html, status: 200, redirected: init.redirected ?? false, url: init.url ?? '' };
+function page(html: string, init: { url?: string; redirected?: boolean; status?: number } = {}) {
+  return { text: async () => html, status: init.status ?? 200, redirected: init.redirected ?? false, url: init.url ?? '' };
 }
 
 /** Fixture mode over the current-offerings page. */
@@ -116,6 +116,43 @@ describe('ebay-capture', () => {
     expect(url).toMatch(/_ipg=240/);
   });
 
+  it('keeps the category of a category-scoped search open in the tab', async () => {
+    window.history.pushState({}, '', '/sch/175669/i.html?_nkw=u.2&_from=R40');
+    const fetchMock = vi.fn(async () => page(EBAY_CURRENT));
+    vi.stubGlobal('fetch', fetchMock);
+    await run(EBAY_CODE, { modes: ['sold'], delayMs: 0 });
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toMatch(/^\/sch\/175669\/i\.html\?_nkw=u\.2&/);
+  });
+
+  it('reads shipping, offer and time-left lines from the card, not from a title that mentions them', async () => {
+    const card = (rows: string[]) =>
+      '<ul><li class="s-card"><div class="s-card__title"><a href="https://www.ebay.com/itm/111"><span>' +
+      'FREE SHIPPING Best Offer Samsung PM9A3 3.84TB U.2 only 2 left</span></a></div>' +
+      rows.map((r) => '<div class="s-card__attribute-row"><span>' + r + '</span></div>').join('') +
+      '</li></ul>';
+    const withLines = await run(EBAY_CODE, { html: card(['$189.00', '+$12.50 delivery', 'or Best Offer', '3d 4h left', 'Located in China']) });
+    expect(withLines.rows[0]).toMatchObject({
+      shipping_text: '+$12.50 delivery',
+      best_offer_text: 'or Best Offer',
+      time_left_text: '3d 4h left',
+      location_text: 'Located in China',
+    });
+    expect(String(withLines.rows[0]!.raw_text)).toMatch(/^FREE SHIPPING Best Offer/);
+    const without = await run(EBAY_CODE, { html: card(['$189.00']) });
+    expect(without.rows[0]).toMatchObject({ shipping_text: null, best_offer_text: null, time_left_text: null });
+  });
+
+  it('names a page that failed to load in meta instead of passing it off as a short page', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(page('<html>Service Unavailable</html>', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await run(EBAY_CODE, { queries: ['ddr5'], delayMs: 0 });
+    expect(result.meta).toMatchObject({ reason: 'fetch_error', fetch_errors: 2, row_count: 0 });
+    expect(result.log.map((l) => l.error ?? l.status)).toEqual(['TypeError: Failed to fetch', 503]);
+  });
+
   it('stops on a challenge page and keeps the rows it already had', async () => {
     const fetchMock = vi
       .fn()
@@ -189,6 +226,16 @@ describe('aliexpress-capture', () => {
     vi.stubGlobal('fetch', fetchMock);
     await run(ALIEXPRESS_CODE, { queries: ['optane p4800x 375gb'], delayMs: 0 });
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe('/w/wholesale-optane-p4800x-375gb.html?page=1');
+  });
+
+  it('names a page that failed to load in meta instead of passing it off as a short page', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(page('<html>Bad Gateway</html>', { status: 502 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await run(ALIEXPRESS_CODE, { queries: ['a', 'b'], delayMs: 0 });
+    expect(result.meta).toMatchObject({ reason: 'fetch_error', fetch_errors: 2, stopped_early: false, row_count: 0 });
   });
 
   it('stops on a verification page and keeps the rows it already had', async () => {

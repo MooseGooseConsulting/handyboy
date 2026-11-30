@@ -266,7 +266,7 @@ export const EBAY_CAPTURE: UserscriptSeed = {
 export const ALIEXPRESS_CAPTURE: UserscriptSeed = {
   id: 'bundled-aliexpress-capture',
   name: 'aliexpress-capture',
-  matches: ['*://www.aliexpress.com/*', '*://aliexpress.com/*', '*://www.aliexpress.us/*'],
+  matches: ['*://www.aliexpress.com/*', '*://aliexpress.com/*', '*://www.aliexpress.us/*', '*://aliexpress.us/*'],
   code: ALIEXPRESS_CAPTURE_CODE,
 };
 
