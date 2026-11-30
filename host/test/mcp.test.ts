@@ -230,6 +230,16 @@ it('cancelling request "1" leaves the run of request 1 alone, as JSON-RPC keeps 
   expect((await reply(1)).result?.structuredContent).toMatchObject({ status: 'done' });
 });
 
+it('a cancel for a call that has already been answered does not silence a later call with the same id', async () => {
+  const { server, out } = client();
+
+  await server.handle(call(18, 'handyboy_status'));
+  await server.handle(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 18 } }));
+  await server.handle(call(18, 'handyboy_status'));
+
+  expect(out.filter((m) => m.id === 18)).toHaveLength(2);
+});
+
 it('handyboy_run refuses a runId the run log would reject, before anything is sent', async () => {
   const { server, reply } = client();
 

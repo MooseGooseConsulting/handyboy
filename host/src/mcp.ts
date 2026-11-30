@@ -148,6 +148,8 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
   const runsByRequest = new Map<string, string>();
   /** Requests the client cancelled. The spec says not to answer them. */
   const cancelledRequests = new Set<string>();
+  /** tools/call requests still being answered. A cancel for any other id has nothing to stop. */
+  const inFlight = new Set<string>();
   /** Keyed with the id's JSON, so request "1" and request 1 stay distinct, as JSON-RPC has them. */
   const key = (id: unknown) => JSON.stringify(id);
   const stopRun = (runId: string) =>
@@ -346,12 +348,16 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
         return;
       case 'tools/call': {
         if (!isRequest) return;
-        const result = await callTool(id, params);
+        inFlight.add(key(id));
+        const result = await callTool(id, params).finally(() => inFlight.delete(key(id)));
         if (!cancelledRequests.delete(key(id))) reply(id, result);
         return;
       }
       case 'notifications/cancelled': {
         const requestId = key(params.requestId);
+        // A cancel that crossed its own answer would otherwise stay recorded, and silence
+        // a later call that happened to reuse the id.
+        if (!inFlight.has(requestId)) return;
         cancelledRequests.add(requestId);
         const runId = runsByRequest.get(requestId);
         if (runId) await stopRun(runId);
