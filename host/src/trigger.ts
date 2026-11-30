@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { log } from './log.ts';
-import type { OutboundMsg, SocketRequest, SocketResponse } from './protocol.ts';
+import { RUN_ID_RE, type OutboundMsg, type SocketRequest, type SocketResponse } from './protocol.ts';
 
 /**
  * Dev-only trigger. Chrome spawns the host, so an outside runner needs a side door
@@ -85,8 +86,10 @@ export class TriggerServer {
     sock.on('close', () => {
       for (const set of this.#subs.values()) set.delete(sock);
     });
-    sock.on('data', (chunk) => {
-      buf += chunk.toString('utf8');
+    // A prompt's multi-byte character can straddle two reads.
+    const decoder = new StringDecoder('utf8');
+    sock.on('data', (chunk: Buffer) => {
+      buf += decoder.write(chunk);
       let nl: number;
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim();
@@ -156,9 +159,24 @@ export class TriggerServer {
         sock.end();
         return;
       }
+      // The run log refuses any other id, which would drop every event, run.end
+      // included, and leave this client waiting for an end that never comes.
+      if (req.runId !== undefined && (typeof req.runId !== 'string' || !RUN_ID_RE.test(req.runId))) {
+        write(sock, { op: 'error', message: 'runId must match [A-Za-z0-9_-]{1,64}' });
+        sock.end();
+        return;
+      }
       const runId = req.runId ?? newRunId();
-      let set = this.#subs.get(runId);
-      if (!set) this.#subs.set(runId, (set = new Set()));
+      // A second run under a live id would share its stream, and the second run's
+      // refusal would end the first caller's stream while the first run keeps going.
+      // The entry lives until run.end, even after its client has gone.
+      if (this.#subs.has(runId)) {
+        write(sock, { op: 'error', message: `run ${runId} is already in progress` });
+        sock.end();
+        return;
+      }
+      const set = new Set<net.Socket>();
+      this.#subs.set(runId, set);
       set.add(sock);
       write(sock, { op: 'accepted', runId });
       this.#deps.send({
@@ -181,7 +199,7 @@ export class TriggerServer {
   /** Mirror a run-log event to whoever is streaming that run; close them on run.end. */
   publish(runId: string, event: unknown): void {
     const set = this.#subs.get(runId);
-    if (!set || set.size === 0) return;
+    if (!set) return;
     for (const sock of set) write(sock, { op: 'event', runId, event });
     const type = (event as { type?: unknown } | null)?.type;
     if (type === 'run.end') {
@@ -189,6 +207,7 @@ export class TriggerServer {
         write(sock, { op: 'end', runId });
         sock.end();
       }
+      // Deleted even when no client is left, so the id is free again.
       this.#subs.delete(runId);
     }
   }

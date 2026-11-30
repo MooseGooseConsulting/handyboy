@@ -355,7 +355,10 @@ changed *and* `extensionConnected` is true again.
  After `accepted`, the client receives one
 `event` per `runlog.append` for that run, then `end` once an event with `type: "run.end"` passes
 through, and the socket closes. A generated `runId` looks like `run-<base36 ms>-<8 hex>` and
-always satisfies the `runId` grammar.
+always satisfies the `runId` grammar. A `run` is refused with `error`, and never reaches the
+extension, when its `runId` does not match `[A-Za-z0-9_-]{1,64}` (the run log would drop every
+event for it, `run.end` included) or when a run under that id has not yet ended, even if the
+client that started it has gone.
 
 CLIs:
 
@@ -392,7 +395,8 @@ claude mcp add handyboy -- /path/to/handyboy/host/bin/hb-mcp
 While a run is going, the start, Leader plans, handoffs, tool calls and saved files are sent as
 `notifications/progress` to a caller that passed a `progressToken`. A client's
 `notifications/cancelled` for a `handyboy_run` call becomes `op: cancel` for its run, and that call
-gets no reply. When the client closes stdin, `hb-mcp` exits and a run already started keeps
+gets no reply; a cancel that arrives while the socket is still opening means the run is never
+sent. When the client closes stdin, `hb-mcp` exits and a run already started keeps
 going, as with an interrupted `hb-run`. Prior art and open questions:
 `docs/research/outside-invocation.md`.
 

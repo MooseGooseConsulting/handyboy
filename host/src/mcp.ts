@@ -16,7 +16,7 @@
  * the same. See docs/research/outside-invocation.md.
  */
 import { connect, onResponses, send } from './cli/socket-client.ts';
-import type { SocketRequest, SocketResponse } from './protocol.ts';
+import { RUN_ID_RE, type SocketRequest, type SocketResponse } from './protocol.ts';
 
 /** Newest first. The client's version is echoed when we know it, as the spec asks. */
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -89,7 +89,11 @@ export const TOOLS = [
           description: 'Run options, as hb-run --option k=v takes them (for example {"navMode":"dom","readOnly":true}).',
           additionalProperties: true,
         },
-        runId: { type: 'string', description: 'Use this run id instead of a generated one.' },
+        runId: {
+          type: 'string',
+          pattern: '^[A-Za-z0-9_-]{1,64}$',
+          description: 'Use this run id instead of a generated one. Refused while a run with the same id is going.',
+        },
       },
       required: ['prompt'],
       additionalProperties: false,
@@ -111,7 +115,9 @@ export const TOOLS = [
   {
     name: 'handyboy_status',
     title: 'Is Handyboy ready?',
-    description: 'Whether the host is up, the extension is connected and the model key is ready.',
+    description:
+      'Whether the host is up and the extension is connected, and key readiness for every configured provider. ' +
+      'A run checks only the providers its models use, so one provider not ready does not mean a run will be refused.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -142,6 +148,8 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
   const runsByRequest = new Map<string, string>();
   /** Requests the client cancelled. The spec says not to answer them. */
   const cancelledRequests = new Set<string>();
+  /** Keyed with the id's JSON, so request "1" and request 1 stay distinct, as JSON-RPC has them. */
+  const key = (id: unknown) => JSON.stringify(id);
   const stopRun = (runId: string) =>
     oneShot({ op: 'cancel', runId }, (m) => m.op === 'cancelled').catch(() => undefined);
 
@@ -191,6 +199,9 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
   async function runTool(requestId: Id, args: Record<string, unknown>, progressToken: unknown): Promise<ToolText> {
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     if (!prompt) return text('handyboy_run needs a non-empty prompt.', undefined, true);
+    if (args.runId !== undefined && (typeof args.runId !== 'string' || !RUN_ID_RE.test(args.runId))) {
+      return text('handyboy_run: runId must match [A-Za-z0-9_-]{1,64}.', undefined, true);
+    }
     const req: SocketRequest = {
       op: 'run',
       prompt,
@@ -212,7 +223,7 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
       const finish = (result: ToolText) => {
         if (finished) return;
         finished = true;
-        runsByRequest.delete(String(requestId));
+        runsByRequest.delete(key(requestId));
         channel?.close();
         resolve(result);
       };
@@ -227,9 +238,9 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
           (msg) => {
             if (msg.op === 'accepted') {
               runId = msg.runId;
-              runsByRequest.set(String(requestId), runId);
+              runsByRequest.set(key(requestId), runId);
               // Cancelled before the host had named the run: stop it now that it has one.
-              if (cancelledRequests.has(String(requestId))) void stopRun(runId);
+              if (cancelledRequests.has(key(requestId))) void stopRun(runId);
               return;
             }
             if (msg.op === 'error') {
@@ -265,6 +276,9 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
           (opened) => {
             channel = opened;
             if (finished) opened.close();
+            // Cancelled while the socket was opening: the run was never sent, so there is
+            // nothing in the browser to stop. The reply is dropped, as for any cancelled call.
+            else if (cancelledRequests.has(key(requestId))) finish(text('Cancelled before the run was sent.', undefined, true));
             else opened.send(req);
           },
           (error: Error) => finish(text(`Cannot reach the Handyboy host: ${error.message}`, undefined, true)),
@@ -333,11 +347,11 @@ export function createMcpServer(deps: McpServerDeps): { handle(line: string): Pr
       case 'tools/call': {
         if (!isRequest) return;
         const result = await callTool(id, params);
-        if (!cancelledRequests.delete(String(id))) reply(id, result);
+        if (!cancelledRequests.delete(key(id))) reply(id, result);
         return;
       }
       case 'notifications/cancelled': {
-        const requestId = String(params.requestId);
+        const requestId = key(params.requestId);
         cancelledRequests.add(requestId);
         const runId = runsByRequest.get(requestId);
         if (runId) await stopRun(runId);

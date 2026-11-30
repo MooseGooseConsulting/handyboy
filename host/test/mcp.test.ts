@@ -169,20 +169,76 @@ it('a client cancelling the tool call stops the run in the browser and gets no a
   expect(out.filter((m) => m.id === 4)).toEqual([]);
 });
 
-it('a cancellation that arrives before the host names the run still stops it', async () => {
+it('a cancellation that arrives while the socket is still opening never sends the run', async () => {
+  const { server, out } = client();
+
+  const running = server.handle(call(15, 'handyboy_run', { prompt: 'capture', runId: 'run-early-cancel' }));
+  await server.handle(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 15 } }));
+  await running;
+
+  expect(toExtension).toEqual([]);
+  expect(out.filter((m) => m.id === 15)).toEqual([]);
+});
+
+it('a cancellation that arrives after the run is sent but before the host names it still stops it', async () => {
   let started = '';
   onRunStart = (runId) => {
     started = runId;
   };
-  const { server } = client();
+  const out: Rpc[] = [];
+  let cancelNow = (): void => {};
+  const open = socketChannel(socketPath);
+  const server = createMcpServer({
+    write: (msg) => out.push(msg as Rpc),
+    // Cancels in the gap between sending op: run and reading the host's accepted.
+    open: async (onResponse, onClose) => {
+      const channel = await open(onResponse, onClose);
+      return {
+        send: (req) => {
+          channel.send(req);
+          if (req.op === 'run') cancelNow();
+        },
+        close: () => channel.close(),
+      };
+    },
+    version: '0.0.1',
+  });
+  cancelNow = () => void server.handle(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 16 } }));
 
-  const running = server.handle(call(15, 'handyboy_run', { prompt: 'capture', runId: 'run-early-cancel' }));
-  await server.handle(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 15 } }));
-  await expect.poll(() => started).toBe('run-early-cancel');
-
-  await expect.poll(() => toExtension.filter((m) => m.type === 'run.abort')).toEqual([{ type: 'run.abort', runId: 'run-early-cancel' }]);
-  trigger.publish('run-early-cancel', { type: 'run.end', runId: 'run-early-cancel', status: 'aborted', message: '', steps: 0, at: 1 });
+  const running = server.handle(call(16, 'handyboy_run', { prompt: 'capture', runId: 'run-mid-cancel' }));
+  await expect.poll(() => started).toBe('run-mid-cancel');
+  await expect.poll(() => toExtension.filter((m) => m.type === 'run.abort')).toEqual([{ type: 'run.abort', runId: 'run-mid-cancel' }]);
+  trigger.publish('run-mid-cancel', { type: 'run.end', runId: 'run-mid-cancel', status: 'aborted', message: '', steps: 0, at: 1 });
   await running;
+  expect(out.filter((m) => m.id === 16)).toEqual([]);
+});
+
+it('cancelling request "1" leaves the run of request 1 alone, as JSON-RPC keeps the two ids distinct', async () => {
+  let started = '';
+  onRunStart = (runId) => {
+    started = runId;
+  };
+  const { server, reply } = client();
+
+  const running = server.handle(call(1, 'handyboy_run', { prompt: 'capture', runId: 'run-numeric-id' }));
+  await expect.poll(() => started).toBe('run-numeric-id');
+  await server.handle(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: '1' } }));
+
+  expect(toExtension.some((m) => m.type === 'run.abort')).toBe(false);
+  trigger.publish('run-numeric-id', { type: 'run.end', runId: 'run-numeric-id', status: 'done', message: 'ok', steps: 1, at: 1 });
+  await running;
+  expect((await reply(1)).result?.structuredContent).toMatchObject({ status: 'done' });
+});
+
+it('handyboy_run refuses a runId the run log would reject, before anything is sent', async () => {
+  const { server, reply } = client();
+
+  await server.handle(call(17, 'handyboy_run', { prompt: 'capture', runId: 'march capture.1' }));
+  const res = await reply(17);
+
+  expect(res.result?.isError).toBe(true);
+  expect(res.result?.content?.[0]?.text).toBe('handyboy_run: runId must match [A-Za-z0-9_-]{1,64}.');
+  expect(toExtension).toEqual([]);
 });
 
 it('handyboy_run says the host refused it when no extension is connected', async () => {
