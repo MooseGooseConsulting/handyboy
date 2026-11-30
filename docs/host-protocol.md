@@ -284,6 +284,18 @@ Pushed by the host, not requested by the extension. Only ever emitted by the dev
 The extension starts the run **with the side panel closed** (`sidePanel.open()` needs a user
 gesture) and streams every event back via `runlog.append`.
 
+### host → extension: `run.abort`
+
+Pushed by the host, not requested by the extension. Only ever emitted by the dev socket's
+`cancel` op.
+
+```json
+{ "type": "run.abort", "runId": "run-mgh1-9f3c" }
+```
+
+The worker aborts that run. If the run's readiness check is still pending, so no run-manager
+slot exists yet, the abort is recorded and the run is refused before it starts.
+
 ### host → extension: `ext.reload`
 
 Pushed by the host, not requested by the extension. Only ever emitted by the dev socket's
@@ -315,6 +327,7 @@ Client → host:
 ```json
 { "op": "status" }
 { "op": "run", "prompt": "…", "url": "https://…", "runId": "optional", "options": { … } }
+{ "op": "cancel", "runId": "run-mgh1-9f3c" }
 { "op": "reload" }
 ```
 
@@ -324,12 +337,15 @@ Host → client:
 { "op": "status", "ok": true, "extensionConnected": true, "hostVersion": "0.0.1", "pid": 12345, "key": { "ready": true } }
 { "op": "reloading", "pid": 12345 }
 { "op": "accepted", "runId": "run-mgh1-9f3c" }
+{ "op": "cancelled", "runId": "run-mgh1-9f3c" }
 { "op": "event", "runId": "run-mgh1-9f3c", "event": { … } }
 { "op": "end", "runId": "run-mgh1-9f3c" }
 { "op": "error", "message": "no extension connected to the host" }
 ```
 
-`run` and `reload` are both refused when no extension has connected.
+`run`, `cancel` and `reload` are all refused when no extension has connected. `cancel` pushes
+`run.abort` and answers `cancelled` straight away; the run's own `run.end` still arrives on the
+socket that started it.
 
 `reload` answers `reloading` **before** it pushes `ext.reload`, because the push kills this
 host: there is no "after". `pid` is this host process, and it is how a caller tells a new
@@ -345,11 +361,13 @@ CLIs:
 | CLI | What it does |
 | --- | --- |
 | `hb-run "<prompt>" [--url <url>] [--run-id <id>] [--option k=v]` | streams the run log to stdout |
+| `hb-cancel <runId>` | stops one run started with `hb-run`; exits 0 on `cancelled` |
 | `hb-status` | prints the status object; exits non-zero unless the key is ready |
 | `hb-reload [--timeout <s>]` | reloads the extension in place; exits 0 with the new host pid, 2 if no extension is connected, 1 on timeout (default 30 s) |
 | `hb-logs [--since <iso>] [--level <level>] [--json] [--file <path>]` | prints `ext.log` entries |
 
-`scripts/e2e.sh` chains the first four into one unattended loop; see
+`scripts/e2e.sh` chains `hb-reload`, `hb-status`, `hb-run` and `hb-logs` into one unattended
+loop, and calls `hb-cancel` if it is interrupted; see
 `docs/research/live-testing-real-chrome.md` § Unattended testing.
 
 ## Secrets

@@ -147,6 +147,7 @@ After that the loop is closed and needs no clicking:
 ```bash
 scripts/e2e.sh                    # build → reload → readiness → run → assert
 host/bin/hb-run "<prompt>" --url https://example.com
+host/bin/hb-cancel <runId>        # stop one run started by hb-run
 host/bin/hb-status                # host up? key ready? extension connected?
 host/bin/hb-reload                # reload the extension in place
 host/bin/hb-logs                  # errors the extension forwarded
