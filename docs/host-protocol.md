@@ -365,10 +365,35 @@ CLIs:
 | `hb-status` | prints the status object; exits non-zero unless the key is ready |
 | `hb-reload [--timeout <s>]` | reloads the extension in place; exits 0 with the new host pid, 2 if no extension is connected, 1 on timeout (default 30 s) |
 | `hb-logs [--since <iso>] [--level <level>] [--json] [--file <path>]` | prints `ext.log` entries |
+| `hb-mcp` | a stdio MCP server over the same socket, for outside agents; see below |
 
 `scripts/e2e.sh` chains `hb-reload`, `hb-status`, `hb-run` and `hb-logs` into one unattended
 loop, and calls `hb-cancel` if it is interrupted; see
 `docs/research/live-testing-real-chrome.md` § Unattended testing.
+
+### `hb-mcp`: outside agents
+
+`hb-mcp` lets an MCP client hand Handyboy a task (`host/src/mcp.ts`). It adds no model: the run is
+the same `op: run` that `hb-run` sends, so the Leader and Follower do the work with the models
+saved in the side panel. Each tool call opens its own connection to the socket, so it needs the
+dev host too.
+
+```bash
+claude mcp add handyboy -- /path/to/handyboy/host/bin/hb-mcp
+```
+
+| Tool | Socket op | Returns |
+| --- | --- | --- |
+| `handyboy_run {prompt, url?, options?, runId?}` | `run`, held until `end` | `status`, the agents' final message, `steps`, `runId`, and the path and size of every `file.saved`; `isError` unless `status` is `done` |
+| `handyboy_cancel {runId}` | `cancel` | confirmation once the host answers `cancelled` |
+| `handyboy_status` | `status` | the status object |
+
+While a run is going, the start, Leader plans, handoffs, tool calls and saved files are sent as
+`notifications/progress` to a caller that passed a `progressToken`. A client's
+`notifications/cancelled` for a `handyboy_run` call becomes `op: cancel` for its run, and that call
+gets no reply. When the client closes stdin, `hb-mcp` exits and a run already started keeps
+going, as with an interrupted `hb-run`. Prior art and open questions:
+`docs/research/outside-invocation.md`.
 
 ## Secrets
 
