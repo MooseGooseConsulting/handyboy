@@ -4,6 +4,8 @@ Research date: 2026-09-03. C-01 is open ("MV3, **or whatever extension harness g
 
 Companion docs: `trusted-input-and-stealth.md` (chrome.debugger/CDP-Input mechanics — not repeated here), `live-testing-real-chrome.md`, `extension-stack.md`.
 
+Note added 2026-11-30: N-02 was reworded at the user's request. Outside callers may hand a task to Handyboy's own agents (`outside-invocation.md`). Where this document says N-02 rules out a harness "driven from outside", the rule that still applies is R-01 with R-05: what is ruled out is driving the user's browser from outside, not invoking Handyboy from outside.
+
 Local facts (read-only, this machine, today): `google-chrome 152.0.7977.75`, `chromium 151`, **no Firefox installed**, `hyprland 0.56.2`, `xdg-desktop-portal-hyprland 1.4.1`, `libei 1.6.0`, `wtype 0.4`, no `ydotool`, no `xdotool`, one monitor 1920x1200 @ `scale 1.5` (logical 1280x800).
 
 ## Answer first

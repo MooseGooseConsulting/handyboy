@@ -53,7 +53,7 @@ promote an engineering idea into it. Open items are at the end — ask, do not d
 ## Not requirements
 
 - **N-01** Human-in-the-loop. Approval gates are not a first-cast requirement.
-- **N-02** Outside control of the run by a model or by MCP. A message bus may come later.
+- **N-02** Outside control was not required first: "we should get it working first, then we can accept model commands from outside." An outside caller invokes Handyboy's own agents, driving the user's live browser: "there should be no new LLM." A message bus may come later.
 - **N-03** New frameworks.
 
 ## Acceptance
@@ -75,6 +75,7 @@ promote an engineering idea into it. Open items are at the end — ask, do not d
 | --- | --- |
 | R-01, R-02, R-03, R-06, R-09, R-10, C-01 | "a chrome extension, with low observability, a leader follower pattern, a modern ui that shows tool calls, MV3 or whatever harness is best stealth, the ability for an agent to execute and debug userscripts live" — 2026-09-03 |
 | R-01, R-05, N-02 | "this isn't being driven from outside by a model or by MCP… chatting in the sidebar, while that leader follower has the tools to navigate, plan, download, run userscripts and debug userscripts, that's the primary purpose." — 2026-09-03 02:24 |
+| N-02 | "what HandyBoy's requirements list really meant was, you know, we should get it working first, then we can accept model commands from outsides… there should be no new LLM… the whole reason we can go these places is because my live browser is being driven." / "I don't want to involve it. I do want to involve its agents… previously that wasn't required. Like we just hadn't done it yet. But like yes, we should find a way to invoke it from outside." — 2026-11-30; reworded at the user's request |
 | R-03 | Spec FR-004; Follower-initiated return, fixed cadence not the only handoff |
 | R-04 | "2. Yes, replan every n steps." — 2026-09-03 02:37 |
 | R-07 | Spec FR-006: "Is there any way we can have a log of it as it moves along?" |
