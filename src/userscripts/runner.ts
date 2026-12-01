@@ -144,8 +144,9 @@ export function resetWorldConfiguration(): void {
  * `messaging: false` (Chrome's default, stated explicitly here so it cannot drift):
  * with messaging off the world has no `chrome.*` surface at all. We do not need one —
  * `execute()` already returns the script's value through `InjectionResult`, so there
- * is no reason to expose a message channel that a hostile page could probe for, and
- * N-02 rules out outside control of a run anyway.
+ * is no reason to expose a message channel that a hostile page could probe for. Outside
+ * callers reach a run through the native host (`hb-mcp`, docs/research/outside-invocation.md),
+ * never through a page or this world.
  *
  * `csp: undefined` keeps the world's default (ISOLATED-equivalent) CSP. Userscript
  * managers widen this to `'unsafe-eval' 'unsafe-inline' *` so hosted scripts can

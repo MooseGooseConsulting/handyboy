@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { StringDecoder } from 'node:string_decoder';
 import { socketPath } from '../paths.ts';
 import type { SocketRequest, SocketResponse } from '../protocol.ts';
 
@@ -23,8 +24,11 @@ export function send(sock: net.Socket, req: SocketRequest): void {
 
 export function onResponses(sock: net.Socket, fn: (msg: SocketResponse) => void): void {
   let buf = '';
-  sock.on('data', (chunk) => {
-    buf += chunk.toString('utf8');
+  // A multi-byte character can straddle two reads; decoding each chunk on its own
+  // would turn both halves into replacement characters.
+  const decoder = new StringDecoder('utf8');
+  sock.on('data', (chunk: Buffer) => {
+    buf += decoder.write(chunk);
     let nl: number;
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl).trim();

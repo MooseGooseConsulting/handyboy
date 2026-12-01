@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stdio MCP server for outside agents. Launched by an MCP client from a user shell,
+# so `node` on PATH is fine here, as for the other dev CLIs.
+here=$(cd "$(dirname "$0")" && pwd)
+exec node "$here/../src/cli/nb-mcp.ts" "$@"
