@@ -2,8 +2,9 @@
  * Bundled example userscripts. `seedDefaults()` installs these once, on an empty
  * catalog, so a fresh install has something real to run and debug (R-09/R-10).
  *
- * The observers read the DOM and return JSON. `ebay-ram-comps` is the exception:
- * it GETs eBay search HTML and returns JSON. It does not write the DOM.
+ * The observers read the DOM and return JSON. `ebay-ram-comps`, `ebay-capture` and
+ * `aliexpress-capture` are the exceptions: they GET search HTML from their own site
+ * and return JSON. None of them writes the DOM.
  * `hyperagent-controls` is the one script here that writes: it mounts a rail on
  * the page and PATCHes thread settings when the user changes a control in it.
  *
@@ -11,6 +12,8 @@
  * script hands its result back with a top-level `return`.
  */
 import type { Userscript } from '@/src/messaging';
+import { ALIEXPRESS_CAPTURE_CODE } from './aliexpress-capture';
+import { EBAY_CAPTURE_CODE } from './ebay-capture';
 import { EBAY_RAM_COMPS_CODE } from './ebay-ram';
 import { HYPERAGENT_CONTROLS_CODE } from './hyperagent-controls';
 import { DEFAULT_PROBE_GLOBALS, buildProbeCode } from './i03';
@@ -254,6 +257,22 @@ export const EBAY_RAM_COMPS: UserscriptSeed = {
   code: EBAY_RAM_COMPS_CODE,
 };
 
+/** Raw eBay search capture: lands every card's fields and text, parses nothing. */
+export const EBAY_CAPTURE: UserscriptSeed = {
+  id: 'bundled-ebay-capture',
+  name: 'ebay-capture',
+  matches: ['*://www.ebay.com/*', '*://ebay.com/*'],
+  code: EBAY_CAPTURE_CODE,
+};
+
+/** Raw AliExpress search capture: lands each listing's embedded JSON verbatim. */
+export const ALIEXPRESS_CAPTURE: UserscriptSeed = {
+  id: 'bundled-aliexpress-capture',
+  name: 'aliexpress-capture',
+  matches: ['*://www.aliexpress.com/*', '*://aliexpress.com/*', '*://www.aliexpress.us/*', '*://aliexpress.us/*'],
+  code: ALIEXPRESS_CAPTURE_CODE,
+};
+
 export const I03_PAGE_ACCESS: UserscriptSeed = {
   id: 'bundled-i03-page-access',
   name: 'i03-page-access',
@@ -287,5 +306,7 @@ export const BUNDLED_USERSCRIPTS: readonly UserscriptSeed[] = [
   HYPERAGENT_CONTROLS,
   EBAY_SEARCH_EXTRACT,
   EBAY_RAM_COMPS,
+  EBAY_CAPTURE,
+  ALIEXPRESS_CAPTURE,
   I03_PAGE_ACCESS,
 ];

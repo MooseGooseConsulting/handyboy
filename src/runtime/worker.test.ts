@@ -484,7 +484,7 @@ describe('worker', () => {
 });
 
 /** Real worker/manager/native-client wiring; only the host and browser effects are fake. */
-function readinessFixture(stored = panelConfig()) {
+function readinessFixture(stored = panelConfig(), getConfig: () => Promise<Config> = async () => stored) {
   const native = new FakeNativePort();
   const host = new HostClient(() => native);
   const createModel = vi.fn(() => model());
@@ -505,7 +505,7 @@ function readinessFixture(stored = panelConfig()) {
     start,
   });
   const managerStart = vi.spyOn(manager, 'start');
-  const worker = createWorker({ host, runManager: manager, getConfig: async () => stored });
+  const worker = createWorker({ host, runManager: manager, getConfig });
   const [panelPort, workerPort] = createFakePortPair();
   const messages: Envelope[] = [];
   panelPort.onMessage((message) => messages.push(message));
@@ -635,6 +635,30 @@ describe('selected-source readiness at the worker boundary', () => {
           type: 'run.end', status: 'aborted', steps: 0,
         }),
       })));
+      f.expectNotStarted();
+    } finally { f.close(); }
+  });
+
+  it('a host-trigger cancel while the stored config is still being read ends the run aborted without starting it', async () => {
+    let release = (): void => {};
+    const configRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const f = readinessFixture(panelConfig(), async () => {
+      await configRead;
+      return panelConfig();
+    });
+    try {
+      f.native.emit({ type: 'run.start', runId: 'cli-fixture', prompt: 'fixture', url: 'https://example.test/next' });
+      // Before the readiness check, there was no record of the run for the cancel to land on.
+      f.native.emit({ type: 'run.abort', runId: 'cli-fixture' });
+      release();
+      await vi.waitFor(() => expect(f.native.sent).toContainEqual(expect.objectContaining({
+        type: 'runlog.append', runId: 'cli-fixture', event: expect.objectContaining({
+          type: 'run.end', status: 'aborted', steps: 0,
+        }),
+      })));
+      expect(f.queries()).toEqual([]);
       f.expectNotStarted();
     } finally { f.close(); }
   });
