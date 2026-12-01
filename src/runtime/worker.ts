@@ -236,15 +236,15 @@ export function createWorker(deps: WorkerDeps): Worker {
     return { hostConnected, keyReady, ...(reason ? { reason } : {}) };
   }
 
-  // Host-triggered runs whose readiness check is still pending. No run-manager slot
-  // exists yet, so a `run.abort` arriving then is recorded here and honoured before start.
+  // Host-triggered runs that have no run-manager slot yet, from the moment `run.start`
+  // arrives: a `run.abort` arriving then is recorded here and honoured before start.
   const pendingStarts = new Map<string, { cancelled: boolean }>();
 
-  async function startReadyRun(options: StartOptions): Promise<StartResult> {
+  async function startReadyRun(options: StartOptions, pending = { cancelled: false }): Promise<StartResult> {
     const runId = options.runId;
-    const pending = { cancelled: false };
     if (runId !== undefined) pendingStarts.set(runId, pending);
     try {
+      if (pending.cancelled) throw new RunCancelledBeforeStart();
       const status = await readiness(options.config);
       if (pending.cancelled) throw new RunCancelledBeforeStart();
       if (!status.keyReady) throw new Error(status.reason);
@@ -403,10 +403,15 @@ export function createWorker(deps: WorkerDeps): Worker {
       });
     };
 
+    // Registered before the config read, not only for the readiness check: a cancel
+    // that landed while getConfig was pending was acknowledged and then lost.
+    const pending = { cancelled: false };
+    pendingStarts.set(msg.runId, pending);
     let config: Config;
     try {
       config = applyRunOptions(await deps.getConfig(), msg.options);
     } catch (error) {
+      if (pendingStarts.get(msg.runId) === pending) pendingStarts.delete(msg.runId);
       end('error', `could not read the stored config: ${describe(error)}`, 0);
       return;
     }
@@ -418,12 +423,15 @@ export function createWorker(deps: WorkerDeps): Worker {
       // The url is opened by start itself: navigating here first, before start could
       // refuse, sent the tab of a run already in progress elsewhere, and start then
       // looked the active tab up a second time and could bind a different one.
-      const { done } = await startReadyRun({
-        prompt: msg.prompt,
-        config,
-        runId: msg.runId,
-        ...(msg.url ? { navigateTo: msg.url } : {}),
-      });
+      const { done } = await startReadyRun(
+        {
+          prompt: msg.prompt,
+          config,
+          runId: msg.runId,
+          ...(msg.url ? { navigateTo: msg.url } : {}),
+        },
+        pending,
+      );
       const ended = await done;
       end(ended.status, ended.message, ended.steps);
     } catch (error) {

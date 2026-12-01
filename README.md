@@ -63,9 +63,11 @@ shorten a long run. A run streams its console lines into the run log as it goes,
 after 120 s, and polls a stop flag that the panel's Stop button sets. A run that is stopped,
 times out, or hits a challenge page hands back the partial rows it had. The model sees only a
 result's `summary`, `meta` and `log`. Rows go to disk through `save_file`, and the panel's Save
-JSON writes its last result under `artifacts/panel/`. The bundled `ebay-ram-comps` script is
-the only bundled script that makes requests: same-origin GETs of eBay search pages, sent with
-your session. A read-only run skips the write scan only for a bundled script whose code is
+JSON writes its last result under `artifacts/panel/`. Three bundled scripts make requests, all
+same-origin GETs of their own site's search pages, sent with your session: `ebay-ram-comps`,
+and the raw captures `ebay-capture` and `aliexpress-capture`. The captures parse nothing: each
+row is the card's fields as printed plus its full text (eBay) or listing JSON (AliExpress), and
+with no `queries` argument they capture the search already open in the tab. A read-only run skips the write scan only for a bundled script whose code is
 exactly as shipped. Once you edit a bundled script it is scanned like any other. This needs
 **Allow User Scripts** turned on for the extension at `chrome://extensions`, which is off by
 default and only you can turn on.
@@ -145,6 +147,7 @@ After that the loop is closed and needs no clicking:
 ```bash
 scripts/e2e.sh                    # build → reload → readiness → run → assert
 host/bin/hb-run "<prompt>" --url https://example.com
+host/bin/hb-cancel <runId>        # stop one run started by hb-run
 host/bin/hb-status                # host up? key ready? extension connected?
 host/bin/hb-reload                # reload the extension in place
 host/bin/hb-logs                  # errors the extension forwarded
